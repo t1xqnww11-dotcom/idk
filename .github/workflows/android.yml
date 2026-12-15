@@ -19,8 +19,20 @@ jobs:
       with:
         path: ~/.android/debug.keystore
         key: mikuflow-debug-key
+    - name: Use the permanent signing key
+      env:
+        KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      run: |
+        if [ -n "$KEYSTORE_B64" ]; then
+          mkdir -p ~/.android
+          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          echo "Using permanent key"
+        else
+          echo "No KEYSTORE_B64 secret set, using the cached key"
+        fi
     - run: python3 mikuflow.py
     - run: chmod +x gradlew && ./gradlew :app:assembleProdDebug -Pbitchord.bundleWear=false
     - run: gh release create build-${{ github.run_number }} app/build/outputs/apk/prod/debug/*universal*.apk --repo ${{ github.repository }} --title "MikuFlow ${{ github.run_number }}" --notes "MikuFlow build"
       env:
         GH_TOKEN: ${{ github.token }}
+        
