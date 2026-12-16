@@ -144,6 +144,7 @@ if art('miku_pfp'):
                 .thumbnailBorder(CircleShape),
         )''')
     ss='app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt'
+    sub(ss, 'import androidx.compose.ui.draw.clip', 'import androidx.compose.ui.draw.clip\nimport androidx.compose.ui.graphics.graphicsLayer')
     sub(ss, '''                    val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn }
                     SettingsRow(
                         icon = SfIcons.Person,
@@ -166,7 +167,7 @@ if art('miku_pfp'):
                                 modifier = Modifier
                                     .size(ICON_SIZE)
                                     .clip(CircleShape)
-                                    .androidx.compose.ui.graphics.graphicsLayer {
+                                    .graphicsLayer {
                                         scaleX = 1.08f
                                         scaleY = 1.08f
                                     },
@@ -200,7 +201,7 @@ if art('miku_pfp'):
             modifier = Modifier
                 .size(52.dp)
                 .clip(CircleShape)
-                .androidx.compose.ui.graphics.graphicsLayer {
+                .graphicsLayer {
                     scaleX = 1.08f
                     scaleY = 1.08f
                 }
@@ -442,171 +443,4 @@ internal fun MikuLoopBackdrop(modifier: Modifier = Modifier) {
         ExoPlayer.Builder(context.applicationContext).build().apply {
             volume = 0f
             repeatMode = Player.REPEAT_MODE_ALL
-            setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.miku_loop)))
-            prepare()
-            playWhenReady = true
-        }
-    }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, player) {
-        // Stop decoding while the app is off screen.
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> player.play()
-                Lifecycle.Event.ON_STOP -> player.pause()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            player.release()
-        }
-    }
-    BoxWithConstraints(modifier.clipToBounds()) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        val scale = maxOf(w / VIDEO_W, h / VIDEO_H)
-        AndroidView(
-            factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
-            modifier = Modifier
-                .align(Alignment.Center)
-                .requiredSize(
-                    with(density) { (VIDEO_W * scale).toDp() },
-                    with(density) { (VIDEO_H * scale).toDp() },
-                ),
-        )
-    }
-}
-'''
-
-# ---- animated player (optional): miku_loop.mp4 next to this script ----
-# The clip plays behind the player and (more opaquely) behind lyrics.
-# A small cover icon sits top left (opens queue); bottom 3-lines opens menu.
-if (R/'miku_loop.mp4').exists():
-    raw=R/'app/src/main/res/raw'; raw.mkdir(exist_ok=True)
-    shutil.copy(R/'miku_loop.mp4',raw/'miku_loop.mp4')
-    pl='sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/'
-    (R/pl/'MikuPlayerStyle.kt').write_text(KOTLIN_SHARED)
-    (R/'app/src/main/java/com/music/bitchord/ui/player/MikuLoopBackdrop.kt').write_text(KOTLIN_ANDROID)
-
-    # host hook: phones play the clip, anything else draws nothing
-    sub(pl+'PlayerHost.kt','    /** The looping clip over the cover,','    @Composable\n    fun MikuBackdrop(modifier: Modifier) = Unit\n\n    /** The looping clip over the cover,')
-    sub('app/src/main/java/com/music/bitchord/ui/player/AndroidPlayerHost.kt','    @Composable\n    override fun CanvasVideo(','    @Composable\n    override fun MikuBackdrop(modifier: Modifier) = MikuLoopBackdrop(modifier)\n\n    @Composable\n    override fun CanvasVideo(')
-
-    np_=R/pl/'NowPlayingScreen.kt'
-    src=np_.read_text()
-    def blank(t):
-        return ''.join((' '*len(l.rstrip('\n'))+'\n' if l.lstrip().startswith('//') else l) for l in t.splitlines(True))
-    def close_of(code,open_ch,close_ch,start):
-        depth=0
-        for j in range(start,len(code)):
-            if code[j]==open_ch: depth+=1
-            elif code[j]==close_ch:
-                depth-=1
-                if depth==0: return j
-    def sub_once(a, b):
-        global src
-        assert a in src, ('missing:', a)
-        src = src.replace(a, b, 1)
-
-    # 1) swap bottom 3-lines (Queue button) to open the song menu when not already in queue
-    sub_once(
-        '''            onToggleLyrics = toggleLyrics,
-            onToggleQueue = toggleQueue,
-            onOpenOutput = openAudioOutput,''',
-        '''            onToggleLyrics = toggleLyrics,
-            onToggleQueue = { if (queueOpen) toggleQueue() else onOpenMenu() },
-            onOpenOutput = openAudioOutput,''',
-    )
-
-    # 2) the clip goes right after fullArtworkBlurContent (so blurred artwork never hides it when lyrics open)
-    a=src.index('val legacyMeshBackdrop')
-    st=src.index('fullArtworkBlurContent(',a)
-    code=blank(src[st:])
-    end=st+close_of(code,'(',')',code.index('('))+1
-    src=src[:end]+'\n                    PlayerPlatform.host.MikuBackdrop(Modifier.fillMaxSize())\n                    MikuScrim(lyricsOpen = lyricsOpen)'+src[end:]
-
-    # 3) move the "Playing from..." caption off the top centre when on the main player
-    sub_once('                        if (!hideSongStatus) {\n', '                        if (!hideSongStatus && (lyricsOpen || queueOpen)) {\n')
-
-    # 4) top-left small cover icon (opens queue) + bottom-right track text when neither queue nor lyrics is open
-    anchor=src.index('// ---- Top and centre: artwork, then the credits ----')
-    b=src.index('BoxWithConstraints(',anchor)
-    src=src[:b]+'''if (!queueOpen && !lyricsOpen) {
-                        MikuTrackText(
-                            song = song,
-                            originText = if (!hideSongStatus) playbackOriginText(song, playedBy) else null,
-                            onOriginClick = openPlaybackOrigin,
-                            coverUrl = remoteArt,
-                            onCoverClick = toggleQueue,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    } else '''+src[b:]
-
-    # 5) compact the lower player deck into the bottom-right blue space on the main player
-    sub_once(
-        '''                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.onSizeChanged { size ->''',
-        '''                    val mikuCompactCorner = !lyricsOpen && !queueOpen
-                    Column(
-                        horizontalAlignment = if (mikuCompactCorner) Alignment.End else Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().onSizeChanged { size ->''',
-    )
-    sub_once(
-        '''                    Column(
-                        modifier = Modifier
-                            .widthIn(max = PLAYER_MAX_WIDTH)
-                            .fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {''',
-        '''                    Column(
-                        modifier = if (mikuCompactCorner) {
-                            Modifier.fillMaxWidth(0.68f)
-                        } else {
-                            Modifier
-                                .widthIn(max = PLAYER_MAX_WIDTH)
-                                .fillMaxWidth()
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {''',
-    )
-    sub_once(
-        '''                            onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&''',
-        '''                            onNext = onNext,
-                            compact = mikuCompactCorner,
-                            animationsActive = !lyricPicker.picking &&''',
-    )
-    sub_once(
-        '                        Spacer(Modifier.height(8.dp + controlSpread / 2))',
-        '                        Spacer(Modifier.height(if (mikuCompactCorner) 4.dp else 8.dp + controlSpread / 2))',
-    )
-    sub_once(
-        '                        Spacer(Modifier.height(12.dp + controlSpread / 2))',
-        '                        Spacer(Modifier.height(if (mikuCompactCorner) 6.dp else 12.dp + controlSpread / 2))',
-    )
-    sub_once(
-        '''                        Spacer(Modifier.height(6.dp))
-                    } else {''',
-        '''                        Spacer(Modifier.height(if (mikuCompactCorner) 2.dp else 6.dp))
-                    } else {''',
-    )
-    sub_once(
-        '''                        Spacer(Modifier.height(run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(run / 2 + lift))''',
-        '''                        Spacer(Modifier.height(if (mikuCompactCorner) 10.dp else run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(if (mikuCompactCorner) 10.dp else run / 2 + lift))''',
-    )
-    sub_once(
-        '''                    playerActions()
-                    Spacer(Modifier.height(18.dp))''',
-        '''                    playerActions()
-                    Spacer(Modifier.height(if (mikuCompactCorner) 8.dp else 18.dp))''',
-    )
-
-    np_.write_text(src)
-    print('animated player added')
+            setMediaItem(MediaItem.fromUri(RawResour
