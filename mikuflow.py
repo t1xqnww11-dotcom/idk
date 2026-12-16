@@ -55,22 +55,159 @@ bg='app/src/main/res/drawable/ic_launcher_background.xml'; sub(bg,'#FB5C74','#5F
 sub('app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt','https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest','https://updates.invalid/')
 print('MikuFlow changes applied')
 
-# ---- your own pictures (both optional), placed next to this script ----
+# ---- your own pictures (all optional), placed next to this script ----
 import shutil
 def art(name):
     for ext in ('jpg','jpeg','png','webp'):
         src=R/f'{name}.{ext}'
         if src.exists():
             d=R/'app/src/main/res/drawable-nodpi'; d.mkdir(exist_ok=True)
-            shutil.copy(src,d/f'{name}.{"jpg" if ext=="jpeg" else ext}')
-            return True
-    return False
-if art('miku_icon'):
+            out_ext='jpg' if ext=='jpeg' else ext
+            shutil.copy(src,d/f'{name}.{out_ext}')
+            return src, out_ext
+    return None
+
+icon_art = art('miku_icon')
+if icon_art:
+    src_icon, ext_icon = icon_art
     (R/'app/src/main/res/drawable/ic_launcher_background.xml').write_text(
         '<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/miku_icon" android:gravity="fill"/>\n')
     for n in ('ic_launcher','ic_launcher_round'):
         sub(f'app/src/main/res/mipmap-anydpi/{n}.xml','<foreground android:drawable="@drawable/ic_launcher_foreground" />','<foreground android:drawable="@android:color/transparent" />')
-    print('icon picture added')
+    # Also replace the BitChord wordmark on the main Home screen with the circular Miku logo
+    shared_dr = R/'sharedUi/src/commonMain/composeResources/drawable'; shared_dr.mkdir(parents=True, exist_ok=True)
+    shutil.copy(src_icon, shared_dr/f'miku_home_logo.{ext_icon}')
+    home='sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/screens/HomeScreen.kt'
+    sub(home, 'import androidx.compose.ui.draw.clip', 'import androidx.compose.ui.draw.clip\nimport androidx.compose.ui.graphics.graphicsLayer')
+    sub(home, '''            Icon(
+                painter = painterResource(Res.drawable.ic_logo),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier
+                    .height(logoHeight)
+                    .aspectRatio(LOGO_ASPECT),
+            )''', '''            Image(
+                painter = painterResource(Res.drawable.miku_home_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(logoHeight)
+                    .clip(CircleShape)
+                    .graphicsLayer {
+                        scaleX = 1.30f
+                        scaleY = 1.30f
+                    },
+            )''')
+    print('icon picture and home logo added')
+
+if art('miku_pfp'):
+    # Replace Google profile picture in the top bar and settings with the CD Miku icon
+    tb='app/src/main/java/com/music/bitchord/ui/components/FrostedTopBar.kt'
+    sub(tb, '''        val photo = account?.thumbnailUrl
+        if (photo != null) {
+            AsyncImage(
+                model = photo,
+                contentDescription = stringResource(R.string.switch_account),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(AVATAR_SIZE)
+                    .clip(CircleShape)
+                    .thumbnailBorder(CircleShape),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(AVATAR_SIZE)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .thumbnailBorder(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Person,
+                    contentDescription = stringResource(R.string.switch_account),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }''', '''        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.miku_pfp),
+            contentDescription = stringResource(R.string.switch_account),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(AVATAR_SIZE)
+                .clip(CircleShape)
+                .graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                }
+                .thumbnailBorder(CircleShape),
+        )''')
+    ss='app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt'
+    sub(ss, '''                    val avatarUrl = account?.thumbnailUrl?.takeIf { signedIn }
+                    SettingsRow(
+                        icon = SfIcons.Person,
+                        iconContent = avatarUrl?.let { url ->
+                            {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(ICON_SIZE).clip(CircleShape),
+                                )
+                            }
+                        },''', '''                    SettingsRow(
+                        icon = SfIcons.Person,
+                        iconContent = {
+                            Image(
+                                painter = painterResource(R.drawable.miku_pfp),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(ICON_SIZE)
+                                    .clip(CircleShape)
+                                    .androidx.compose.ui.graphics.graphicsLayer {
+                                        scaleX = 1.08f
+                                        scaleY = 1.08f
+                                    },
+                            )
+                        },''')
+    sub(ss, '''        if (account?.thumbnailUrl != null) {
+            AsyncImage(
+                model = account.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(52.dp).clip(CircleShape).thumbnailBorder(CircleShape),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.outline),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    SfIcons.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }''', '''        Image(
+            painter = painterResource(R.drawable.miku_pfp),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .androidx.compose.ui.graphics.graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                }
+                .thumbnailBorder(CircleShape),
+        )''')
+    print('profile picture added')
+
 if art('miku_bg'):
     sub(t,'        content = content,\n    )','''        content = {
             androidx.compose.foundation.layout.Box(propagateMinConstraints = true) {
@@ -156,7 +293,7 @@ internal fun MikuScrim(lyricsOpen: Boolean = false) {
     }
 }
 
-/** Small rounded song cover icon tucked into the top-right blue space. */
+/** Small rounded song cover icon tucked into the top-left blue space. */
 @Composable
 internal fun MikuTopCoverIcon(
     coverUrl: String?,
@@ -191,7 +328,7 @@ internal fun MikuTopCoverIcon(
     }
 }
 
-/** Small top-right cover icon plus the playing song text in the bottom-right blue space. */
+/** Small top-left cover icon (opens queue) plus the playing song text in the bottom-right blue space. */
 @Composable
 internal fun MikuTrackText(
     song: Song,
@@ -206,8 +343,8 @@ internal fun MikuTrackText(
             coverUrl = coverUrl,
             onClick = onCoverClick,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 12.dp)
+                .align(Alignment.TopStart)
+                .offset(x = (-12).dp)
                 .padding(top = 2.dp),
         )
         Box(
@@ -307,159 +444,4 @@ internal fun MikuLoopBackdrop(modifier: Modifier = Modifier) {
             repeatMode = Player.REPEAT_MODE_ALL
             setMediaItem(MediaItem.fromUri(RawResourceDataSource.buildRawResourceUri(R.raw.miku_loop)))
             prepare()
-            playWhenReady = true
-        }
-    }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, player) {
-        // Stop decoding while the app is off screen.
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> player.play()
-                Lifecycle.Event.ON_STOP -> player.pause()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            player.release()
-        }
-    }
-    BoxWithConstraints(modifier.clipToBounds()) {
-        val w = constraints.maxWidth.toFloat()
-        val h = constraints.maxHeight.toFloat()
-        val scale = maxOf(w / VIDEO_W, h / VIDEO_H)
-        AndroidView(
-            factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
-            modifier = Modifier
-                .align(Alignment.Center)
-                .requiredSize(
-                    with(density) { (VIDEO_W * scale).toDp() },
-                    with(density) { (VIDEO_H * scale).toDp() },
-                ),
-        )
-    }
-}
-'''
-
-# ---- animated player (optional): miku_loop.mp4 next to this script ----
-# The clip plays behind the player and (more opaquely) behind lyrics.
-# A small cover icon sits top right; the text and controls sit compactly bottom right.
-if (R/'miku_loop.mp4').exists():
-    raw=R/'app/src/main/res/raw'; raw.mkdir(exist_ok=True)
-    shutil.copy(R/'miku_loop.mp4',raw/'miku_loop.mp4')
-    pl='sharedUi/src/jvmSharedMain/kotlin/com/music/bitchord/ui/player/'
-    (R/pl/'MikuPlayerStyle.kt').write_text(KOTLIN_SHARED)
-    (R/'app/src/main/java/com/music/bitchord/ui/player/MikuLoopBackdrop.kt').write_text(KOTLIN_ANDROID)
-
-    # host hook: phones play the clip, anything else draws nothing
-    sub(pl+'PlayerHost.kt','    /** The looping clip over the cover,','    @Composable\n    fun MikuBackdrop(modifier: Modifier) = Unit\n\n    /** The looping clip over the cover,')
-    sub('app/src/main/java/com/music/bitchord/ui/player/AndroidPlayerHost.kt','    @Composable\n    override fun CanvasVideo(','    @Composable\n    override fun MikuBackdrop(modifier: Modifier) = MikuLoopBackdrop(modifier)\n\n    @Composable\n    override fun CanvasVideo(')
-
-    np_=R/pl/'NowPlayingScreen.kt'
-    src=np_.read_text()
-    def blank(t):
-        return ''.join((' '*len(l.rstrip('\n'))+'\n' if l.lstrip().startswith('//') else l) for l in t.splitlines(True))
-    def close_of(code,open_ch,close_ch,start):
-        depth=0
-        for j in range(start,len(code)):
-            if code[j]==open_ch: depth+=1
-            elif code[j]==close_ch:
-                depth-=1
-                if depth==0: return j
-    def sub_once(a, b):
-        global src
-        assert a in src, ('missing:', a)
-        src = src.replace(a, b, 1)
-
-    # 1) the clip goes right after fullArtworkBlurContent (so blurred artwork never hides it when lyrics open)
-    a=src.index('val legacyMeshBackdrop')
-    st=src.index('fullArtworkBlurContent(',a)
-    code=blank(src[st:])
-    end=st+close_of(code,'(',')',code.index('('))+1
-    src=src[:end]+'\n                    PlayerPlatform.host.MikuBackdrop(Modifier.fillMaxSize())\n                    MikuScrim(lyricsOpen = lyricsOpen)'+src[end:]
-
-    # 2) move the "Playing from..." caption off the top centre when on the main player
-    sub_once('                        if (!hideSongStatus) {\n', '                        if (!hideSongStatus && (lyricsOpen || queueOpen)) {\n')
-
-    # 3) top-right small cover icon + bottom-right track text when neither queue nor lyrics is open
-    anchor=src.index('// ---- Top and centre: artwork, then the credits ----')
-    b=src.index('BoxWithConstraints(',anchor)
-    src=src[:b]+'''if (!queueOpen && !lyricsOpen) {
-                        MikuTrackText(
-                            song = song,
-                            originText = if (!hideSongStatus) playbackOriginText(song, playedBy) else null,
-                            onOriginClick = openPlaybackOrigin,
-                            coverUrl = remoteArt,
-                            onCoverClick = onOpenMenu,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    } else '''+src[b:]
-
-    # 4) compact the lower player deck into the bottom-right blue space on the main player
-    sub_once(
-        '''                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.onSizeChanged { size ->''',
-        '''                    val mikuCompactCorner = !lyricsOpen && !queueOpen
-                    Column(
-                        horizontalAlignment = if (mikuCompactCorner) Alignment.End else Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().onSizeChanged { size ->''',
-    )
-    sub_once(
-        '''                    Column(
-                        modifier = Modifier
-                            .widthIn(max = PLAYER_MAX_WIDTH)
-                            .fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {''',
-        '''                    Column(
-                        modifier = if (mikuCompactCorner) {
-                            Modifier.fillMaxWidth(0.68f)
-                        } else {
-                            Modifier
-                                .widthIn(max = PLAYER_MAX_WIDTH)
-                                .fillMaxWidth()
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {''',
-    )
-    sub_once(
-        '''                            onNext = onNext,
-                            animationsActive = !lyricPicker.picking &&''',
-        '''                            onNext = onNext,
-                            compact = mikuCompactCorner,
-                            animationsActive = !lyricPicker.picking &&''',
-    )
-    sub_once(
-        '                        Spacer(Modifier.height(8.dp + controlSpread / 2))',
-        '                        Spacer(Modifier.height(if (mikuCompactCorner) 4.dp else 8.dp + controlSpread / 2))',
-    )
-    sub_once(
-        '                        Spacer(Modifier.height(12.dp + controlSpread / 2))',
-        '                        Spacer(Modifier.height(if (mikuCompactCorner) 6.dp else 12.dp + controlSpread / 2))',
-    )
-    sub_once(
-        '''                        Spacer(Modifier.height(6.dp))
-                    } else {''',
-        '''                        Spacer(Modifier.height(if (mikuCompactCorner) 2.dp else 6.dp))
-                    } else {''',
-    )
-    sub_once(
-        '''                        Spacer(Modifier.height(run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(run / 2 + lift))''',
-        '''                        Spacer(Modifier.height(if (mikuCompactCorner) 10.dp else run / 2 - lift))
-                        transport()
-                        Spacer(Modifier.height(if (mikuCompactCorner) 10.dp else run / 2 + lift))''',
-    )
-    sub_once(
-        '''                    playerActions()
-                    Spacer(Modifier.height(18.dp))''',
-        '''                    playerActions()
-                    Spacer(Modifier.height(if (mikuCompactCorner) 8.dp else 18.dp))''',
-    )
-
-    np_.write_text(src)
-    print('animated player added')
+           
